@@ -121,6 +121,12 @@ void setup() {
     Serial.println("STA Failed to configure");
   }
 
+  // Optional AP radio parameters. Uncomment as needed.
+  // WARNING: setDutyCycle() is for TESTING ONLY. The configured duty cycle must
+  // comply with local regulatory requirements (e.g. ETSI/EU).
+  // HaLow.setDutyCycle(1000);          // 1/100 %, 1000 = 10.00 %
+  // HaLow.setBeaconIntervalTUs(1000);  // TU, 1000 TU ~= 1.024 s
+  // HaLow.setDtimPeriod(1);            // DTIM period in beacons
   HaLow.init(HALOW_REGION);
   HaLow.AP(HALOW_AP_SSID,HALOW_PASSWORD,HALOW_CHANNEL);
   while (HaLow.status() != WL_CONNECTED) {

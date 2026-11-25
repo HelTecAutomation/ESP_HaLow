@@ -94,6 +94,11 @@ public:
         ap_args.max_stas = max_stas > HALOW_AP_MAX_STAS ? HALOW_AP_MAX_STAS : max_stas;
     }
 
+    void setBeaconIntervalTUs(uint16_t tus);
+    uint16_t getBeaconIntervalTUs() const;
+    void setDtimPeriod(uint16_t period);
+    uint16_t getDtimPeriod() const;
+
     String SSID() const;
     uint16_t getChannel() const { return ap_args.s1g_chan_num; }
     uint16_t getOpClass() const { return ap_args.op_class; }
@@ -110,6 +115,8 @@ class HalowClass :public HalowSTAClass, public HalowGenericClass, public HalowSc
 {
 public:
 	void init(const char *region = "US");
+	void setDutyCycle(uint16_t duty_cycle);
+	uint16_t getDutyCycle() const;
 	bool config(IPAddress local_ip, IPAddress gateway, IPAddress subnet,IPAddress dns1 = (uint32_t)0x00000000, IPAddress dns2 = (uint32_t)0x00000000);
 	bool AP(const char *ssid, const char *passphrase = NULL,uint16_t channel = 0,uint8_t bandwidth_mhz=0,int max_connection=4);
 

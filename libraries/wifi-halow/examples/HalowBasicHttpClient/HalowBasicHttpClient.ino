@@ -47,6 +47,10 @@ void setup() {
   digitalWrite(HALOW_LDO_CTRL,HALOW_LDO_ENABLE);
 #endif
 
+  // Optional AP radio parameters. Uncomment as needed.
+  // WARNING: setDutyCycle() is for TESTING ONLY. The configured duty cycle must
+  // comply with local regulatory requirements (e.g. ETSI/EU).
+  // HaLow.setDutyCycle(1000);          // 1/100 %, 1000 = 10.00 %
   HaLow.init(HALOW_REGION);
   HaLow.begin(HALOW_AP_SSID, HALOW_PASSWORD);
 }

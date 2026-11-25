@@ -32,6 +32,7 @@
 #include "lwip/tcpip.h"
 #include <lwip/ip_addr.h>
 #include <lwip/err.h>
+#include <lwip/udp.h>
 #include <dhcpserver/dhcpserver.h>
 #include <dhcpserver/dhcpserver_options.h>
 #include "mmwlan.h"
@@ -91,6 +92,9 @@ SPIClass ethSPI(HSPI);
 /* ------------------------ End of configuration options ------------------------ */
 
 static dhcps_t *eth_dhcp_server = NULL;
+static struct netif *eth_dhcp_netif = NULL;
+static uint32_t eth_dhcp_bound_ip = 0;
+static bool eth_dhcp_running = false;
 
 static void eth_dhcp_lease_cb(void *arg, uint8_t ip[4], uint8_t mac[6])
 {
@@ -100,13 +104,41 @@ static void eth_dhcp_lease_cb(void *arg, uint8_t ip[4], uint8_t mac[6])
                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
-static bool start_eth_dhcp_lwip(void)
+static void stop_eth_dhcp_lwip(void)
 {
-  if (eth_dhcp_server != NULL)
+  if (eth_dhcp_server == NULL || !eth_dhcp_running || eth_dhcp_netif == NULL)
   {
-    return true;
+    return;
   }
 
+  if (dhcps_stop(eth_dhcp_server, eth_dhcp_netif) == ERR_OK)
+  {
+    eth_dhcp_running = false;
+    eth_dhcp_bound_ip = 0;
+    Serial.println("Ethernet DHCP server stopped");
+  }
+}
+
+/*
+ * dhcps_start() only binds the UDP PCB to an address, not to a netif.
+ * Bind it to the ETH netif here so DHCP broadcasts that arrive on the HaLow
+ * netif are not handled by this server. This mirrors esp-iot-bridge's
+ * dhcpserver.patch (udp_bind_netif) without having to rebuild ESP-IDF.
+ */
+static void bind_eth_dhcp_pcb_to_netif(struct netif *eth_netif)
+{
+  for (struct udp_pcb *pcb = udp_pcbs; pcb != NULL; pcb = pcb->next)
+  {
+    if (pcb->local_port == 67)
+    {
+      udp_bind_netif(pcb, eth_netif);
+      return;
+    }
+  }
+}
+
+static bool start_eth_dhcp_lwip(void)
+{
   struct netif *eth_netif = (struct netif *)esp_netif_get_netif_impl(ETH.netif());
   if (eth_netif == NULL)
   {
@@ -114,12 +146,38 @@ static bool start_eth_dhcp_lwip(void)
     return false;
   }
 
-  dhcps_t *server = dhcps_new();
-  if (server == NULL)
+  /* Do not bind to 0.0.0.0: on link down esp_netif_down() clears the netif
+   * address, and lwIP never re-syncs a UDP PCB across an ANY transition. */
+  esp_netif_ip_info_t ip_info;
+  if (esp_netif_get_ip_info(ETH.netif(), &ip_info) != ESP_OK || ip_info.ip.addr == 0)
   {
-    Serial.println("dhcps_new failed");
+    Serial.println("Ethernet netif has no IP; DHCP server not started");
     return false;
   }
+
+  /* Like esp-iot-bridge, keep the DHCP server running across link up/down.
+   * esp_netif_up() restores the same static address, so the existing PCB
+   * binding stays valid and the lease pool can be reused after a cable cycle.
+   * Only (re)start when it is not running or when the address/netif changed. */
+  if (eth_dhcp_running && eth_dhcp_netif == eth_netif && eth_dhcp_bound_ip == ip_info.ip.addr)
+  {
+    bind_eth_dhcp_pcb_to_netif(eth_netif);
+    return true;
+  }
+
+  stop_eth_dhcp_lwip();
+
+  if (eth_dhcp_server == NULL)
+  {
+    eth_dhcp_server = dhcps_new();
+    if (eth_dhcp_server == NULL)
+    {
+      Serial.println("dhcps_new failed");
+      return false;
+    }
+  }
+
+  dhcps_t *server = eth_dhcp_server;
 
   dhcps_lease_t lease;
   lease.enable = true;
@@ -146,10 +204,15 @@ static bool start_eth_dhcp_lwip(void)
   {
     Serial.println("dhcps_start failed");
     dhcps_delete(server);
+    eth_dhcp_server = NULL;
+    eth_dhcp_netif = NULL;
     return false;
   }
 
-  eth_dhcp_server = server;
+  eth_dhcp_netif = eth_netif;
+  eth_dhcp_bound_ip = ip_info.ip.addr;
+  eth_dhcp_running = true;
+  bind_eth_dhcp_pcb_to_netif(eth_netif);
   Serial.printf("Ethernet DHCP server: %s - %s\r\n",
                 eth_lease_start.toString().c_str(),
                 eth_lease_end.toString().c_str());
@@ -157,45 +220,32 @@ static bool start_eth_dhcp_lwip(void)
 }
 
 static bool eth_configured = false;
-static bool napt_enabled = false;
 
 static void enable_napt_cb(void *arg)
 {
   (void)arg;
 
-  if (!eth_configured || !ETH.linkUp())
+  if (!eth_configured)
   {
-    Serial.println("ETH link is down; NAPT/DHCP not started");
     return;
   }
 
 #if ENABLE_ETH_DHCP_SERVER
   if (!start_eth_dhcp_lwip())
   {
-    Serial.println("Ethernet DHCP server start failed");
+    Serial.println("Ethernet DHCP server not started (netif not ready)");
+    return;
   }
 #endif
 
 #if ENABLE_NAPT
+  /* Keep NAPT enabled across link up/down. It is bound to the ETH netif and
+   * only forwards when that netif is up with a valid address, so there is no
+   * need (and it is unsafe) to toggle it from the disconnect callback. */
   netif_set_default(HaLow.netif());
   ip_napt_enable((uint32_t)eth_local_IP, 1);
-  napt_enabled = true;
   Serial.println("NAPT enabled: HaLow STA -> Ethernet");
 #endif
-}
-
-static void disable_napt_cb(void *arg)
-{
-  (void)arg;
-
-  if (!napt_enabled)
-  {
-    return;
-  }
-
-  ip_napt_enable((uint32_t)eth_local_IP, 0);
-  napt_enabled = false;
-  Serial.println("NAPT disabled");
 }
 
 static void onEthEvent(arduino_event_id_t event, arduino_event_info_t info)
@@ -218,11 +268,9 @@ static void onEthEvent(arduino_event_id_t event, arduino_event_info_t info)
 
   case ARDUINO_EVENT_ETH_DISCONNECTED:
   case ARDUINO_EVENT_ETH_STOP:
-    Serial.println("ETH link down");
-    if (tcpip_callback(disable_napt_cb, NULL) != ERR_OK)
-    {
-      Serial.println("Failed to schedule NAPT disable");
-    }
+    /* Keep DHCP server and NAPT running; esp_netif restores the static IP on
+     * reconnect, so the existing binding stays valid. */
+    Serial.println("ETH link down (DHCP/NAPT kept running)");
     break;
 
   default:
@@ -287,6 +335,10 @@ void setup()
   }
 #endif
 
+  // Optional AP radio parameters. Uncomment as needed.
+  // WARNING: setDutyCycle() is for TESTING ONLY. The configured duty cycle must
+  // comply with local regulatory requirements (e.g. ETSI/EU).
+  // HaLow.setDutyCycle(1000);          // 1/100 %, 1000 = 10.00 %
   HaLow.init(HALOW_REGION);
   HaLow.begin(HALOW_AP_SSID, HALOW_PASSWORD);
 
@@ -404,7 +456,7 @@ void loop()
   if (now - last_report >= 30000)
   {
     last_report = now;
-    Serial.printf("[%u][NAPT] HaLow=%s ETH=%s\r\n",millis()/1000,
+    Serial.printf("[%u][NAPT] HaLow=%s ETH=%s\r\n",millis(),
                   HaLow.localIP().toString().c_str(),
                   ETH.localIP().toString().c_str());
     printHalowLink();

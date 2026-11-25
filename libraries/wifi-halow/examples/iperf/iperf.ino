@@ -385,6 +385,12 @@ void setup()
     Serial.println("HaLow AP static IP configuration failed");
   }
 
+  // Optional AP radio parameters. Uncomment as needed.
+  // WARNING: setDutyCycle() is for TESTING ONLY. The configured duty cycle must
+  // comply with local regulatory requirements (e.g. ETSI/EU).
+  // HaLow.setDutyCycle(1000);          // 1/100 %, 1000 = 10.00 %
+  // HaLow.setBeaconIntervalTUs(1000);  // TU, 1000 TU ~= 1.024 s
+  // HaLow.setDtimPeriod(1);            // DTIM period in beacons
   HaLow.init(HALOW_REGION);
   if (!HaLow.AP(HALOW_SSID, HALOW_PASSWORD, HALOW_CHANNEL,
                 HALOW_BANDWIDTH, HALOW_MAX_STAS)) {
@@ -427,6 +433,10 @@ void setup()
     Serial.println("HaLow STA static IP configuration failed");
   }
 #endif
+  // Optional AP radio parameters. Uncomment as needed.
+  // WARNING: setDutyCycle() is for TESTING ONLY. The configured duty cycle must
+  // comply with local regulatory requirements (e.g. ETSI/EU).
+  // HaLow.setDutyCycle(1000);          // 1/100 %, 1000 = 10.00 %
   HaLow.init(HALOW_REGION);
   HaLow.begin(HALOW_SSID, HALOW_PASSWORD);
 #endif
