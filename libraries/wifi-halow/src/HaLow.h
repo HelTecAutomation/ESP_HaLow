@@ -62,7 +62,7 @@
 #include "mmregdb.h"
 
 #define HALOW_AP_MAX_STAS 8
-#define HALOW_MESH_MAX_PEERS 8
+#define HALOW_MESH_MAX_PEERS 4
 
 class HalowAPClass
 {
