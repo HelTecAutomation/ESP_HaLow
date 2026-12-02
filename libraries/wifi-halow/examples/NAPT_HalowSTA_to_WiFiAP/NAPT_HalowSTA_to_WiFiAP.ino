@@ -45,18 +45,6 @@ static bool softap_with_napt() {
     }
     delay(10);
     esp_netif_t* ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-    if (ap_netif != nullptr) {
-        Serial.println("set dns");
-        dhcps_offer_t offer_dns = OFFER_DNS;
-        esp_netif_dhcps_option(ap_netif, ESP_NETIF_OP_SET,
-                               ESP_NETIF_DOMAIN_NAME_SERVER,
-                               &offer_dns, sizeof(offer_dns));
-
-        esp_netif_dns_info_t dns_info = {};
-        dns_info.ip.u_addr.ip4.addr = ipaddr_addr(UPSTREAM_DNS);
-        dns_info.ip.type = ESP_IPADDR_TYPE_V4;
-        esp_netif_set_dns_info(ap_netif, ESP_NETIF_DNS_MAIN, &dns_info);
-    }
 
     delay(10);
     if (!WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL)) {
@@ -65,6 +53,25 @@ static bool softap_with_napt() {
     }
     Serial.printf("[%s] softAP up: SSID=%s IP=%s\n",
                   TAG, AP_SSID, WiFi.softAPIP().toString().c_str());
+
+    /* The AP DHCP server is running now; stop it before changing its DNS. */
+    if (ap_netif != nullptr) {
+        esp_netif_dhcps_stop(ap_netif);
+
+        dhcps_offer_t offer_dns = OFFER_DNS;
+        esp_netif_dhcps_option(ap_netif, ESP_NETIF_OP_SET,
+                               ESP_NETIF_DOMAIN_NAME_SERVER,
+                               &offer_dns, sizeof(offer_dns));
+
+        esp_netif_dns_info_t dns_info = {};
+        dns_info.ip.u_addr.ip4.addr = ipaddr_addr(UPSTREAM_DNS);
+        dns_info.ip.type = ESP_IPADDR_TYPE_V4;
+        esp_err_t dns_err = esp_netif_set_dns_info(ap_netif, ESP_NETIF_DNS_MAIN, &dns_info);
+        Serial.printf("[%s] DHCP DNS %s: %s\n",
+                      TAG, UPSTREAM_DNS, esp_err_to_name(dns_err));
+
+        esp_netif_dhcps_start(ap_netif);
+    }
 
     /* Enable NAPT on the AP netif */
     delay(10);
