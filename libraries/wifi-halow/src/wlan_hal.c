@@ -90,7 +90,7 @@ static void wlan_hal_spi_init(void)
      * 50MHz */
     spi_device_interface_config_t dev_cfg = {
         .clock_speed_hz = SPI_MASTER_FREQ_40M,
-        .mode = 0,
+        .mode = 3,
         .spics_io_num = -1,
         .queue_size = 1,
     };
