@@ -95,6 +95,17 @@ static bool softap_with_napt() {
 static void HaLowEvent(HaLowEvent_t event)
 {
   Serial.printf("[HaLow-event] event: %d - %s\r\n", event, HaLow.eventName(event));
+
+  if(event==ARDUINO_HALOW_EVENT_GOT_IP)
+  {
+    softap_with_napt();
+  }
+  else if(event==ARDUINO_HALOW_EVENT_LOST_IP)
+  {
+    Serial.println("disable napt");
+    esp_netif_t* ap_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    esp_netif_napt_disable(ap_netif);
+  }
 }
 
 static void printHalowLink()
@@ -197,7 +208,7 @@ void setup()
   Serial.println(HaLow.dnsIP());
 
   delay(20);
-  softap_with_napt();  
+ 
 }
 
 
@@ -206,13 +217,16 @@ void loop()
   static uint32_t last_report = 0;
   uint32_t now = millis();
 
-  if (now - last_report >= 5000)
+  if (now - last_report >= 10000)
   {
     last_report = now;
     Serial.printf("[%u][NAPT] HaLow=%s WiFiAP=%s\r\n",millis()/1000,
                   HaLow.localIP().toString().c_str(),
                   WiFi.softAPIP().toString().c_str());
-    printHalowLink();
+    if (HaLow.status() == WL_CONNECTED)
+      printHalowLink();
+    else
+      Serial.println("disconnected");
   }
 
   delay(100);
