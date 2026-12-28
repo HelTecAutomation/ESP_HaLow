@@ -20,7 +20,7 @@
 #include "esp_mac.h"
 #include "driver/spi_master.h"
 #include "driver/spi_common.h"
-
+#include "arduino.h"
 /**
  * The number of bytes to send as part of @ref mmhal_wlan_send_training_seq for SD over SPI.
  * This must be at least 74 bits (>= 10 bytes), see section 6.4.1.1 of the SD spec
@@ -165,6 +165,7 @@ static void spi_master_rw(const uint8_t *w_data, uint8_t *r_data, size_t len)
 
 void mmhal_wlan_hard_reset(void)
 {
+    pinMode(CONFIG_MM_RESET_N,OUTPUT);
     gpio_set_level(CONFIG_MM_RESET_N, 0);
     mmosal_task_sleep(5);
     gpio_set_level(CONFIG_MM_RESET_N, 1);
